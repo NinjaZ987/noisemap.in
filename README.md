@@ -1,2 +1,2 @@
 # noisemap.in
-Website to display noise levels in the neighbourhood
+Website to display the noise level data

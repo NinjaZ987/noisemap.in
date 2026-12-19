@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>noisemap.in — Open Civic Noise Map for India</title>
+  <meta name="description" content="Real-time hourly noise levels and a plain-language guide to Indian noise pollution rules." />
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --accent: #0ea5e9;
+
+      /* Decibel severity colors */
+      --db-quiet: #10b981;     /* < 50 dBA */
+      --db-mod: #f59e0b;       /* 50–64 dBA */
+      --db-high: #f97316;      /* 65–74 dBA */
+      --db-severe: #ef4444;    /* >= 75 dBA */
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+    }
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 1rem 1.25rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .brand {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.02em;
+    }
+    .brand span { color: var(--primary); }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.95rem;
+      font-weight: 500;
+      margin-left: 1.25rem;
+    }
+    nav a:hover { color: var(--primary); }
+
+    /* Layout helpers */
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem;
+    }
+    h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.25; }
+    h2 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+    .subtitle { color: var(--muted); margin-bottom: 1.5rem; max-width: 680px; }
+
+    /* Hero */
+    .hero {
+      padding: 3.5rem 1.25rem 2.25rem;
+      text-align: center;
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    .badge {
+      display: inline-block;
+      background: #ccfbf1;
+      color: #115e59;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      margin-bottom: 1rem;
+    }
+    .hero h1 { font-size: clamp(2rem, 4vw, 2.85rem); margin-bottom: 0.85rem; }
+    .hero p { font-size: 1.1rem; color: var(--muted); margin-bottom: 1.5rem; }
+    .btn {
+      display: inline-block;
+      background: var(--primary);
+      color: #fff;
+      text-decoration: none;
+      padding: 0.7rem 1.4rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      margin: 0.25rem;
+      transition: background 0.15s;
+    }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-outline {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover { background: #f1f5f9; }
+
+    /* Map Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    .map-controls {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      background: #fcfcfd;
+    }
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex: 1;
+      min-width: 240px;
+    }
+    .slider-group input[type="range"] { flex: 1; accent-color: var(--primary); }
+    .hour-pill {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      background: #e2e8f0;
+      padding: 0.2rem 0.65rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      min-width: 90px;
+      text-align: center;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    #map { height: 440px; width: 100%; z-index: 1; }
+    .map-note {
+      padding: 0.65rem 1.25rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      background: #f8fafc;
+    }
+
+    /* Rules Table */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+    }
+    th, td {
+      padding: 0.9rem 1rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 600;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    tbody tr:last-child td { border-bottom: none; }
+
+    /* Info Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.25rem;
+      margin-top: 1.5rem;
+    }
+    .info-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.35rem;
+    }
+    .info-box h3 { font-size: 1.05rem; margin-bottom: 0.5rem; }
+    .info-box p, .info-box li { font-size: 0.92rem; color: var(--muted); }
+    .info-box ul { padding-left: 1.15rem; margin-top: 0.5rem; }
+
+    /* CTA Banner */
+    .cta-box {
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 14px;
+      padding: 2.5rem 1.75rem;
+      text-align: center;
+    }
+    .cta-box p { color: #cbd5e1; max-width: 580px; margin: 0.75rem auto 1.5rem; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      text-align: center;
+      padding: 1.75rem 1.25rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      background: var(--surface);
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="nav-inner">
+      <a href="#" class="brand">noise<span>map.in</span></a>
+      <nav>
+        <a href="#map-section">Live Map</a>
+        <a href="#rules">Indian Rules</a>
+        
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="badge">Open Civic Data</div>
+      <h1>See how loud your neighborhood really is.</h1>
+      <p>
+        <strong>noisemap.in</strong> is a community-powered noise monitoring network in India. 
+        We log anonymous hourly decibel levels (LAeq) alongside India's legal noise limits—so citizens have clear data, and authorities can focus their attention on problem areas.
+      </p>
+      <a href="#map-section" class="btn">Explore Hourly Map</a>
+      <a href="#rules" class="btn btn-outline">Read Noise Rules</a>
+    </section>
+
+    <!-- Interactive Hourly Map -->
+    <section id="map-section" class="container" style="padding-top: 1rem;">
+      <h2>Hourly Noise Map</h2>
+      <p class="subtitle">Scrub the slider to compare typical ambient levels across the day. Currently displaying sample demonstration nodes in Panaji, Goa.</p>
+
+      <div class="card">
+        <div class="map-controls">
+          <div class="slider-group">
+            <label for="hourSlider" style="font-size:0.9rem;font-weight:600;">Hour:</label>
+            <input type="range" id="hourSlider" min="0" max="23" value="22" />
+            <span id="hourLabel" class="hour-pill">22:00-23:00</span>  
+          </div>
+          <div class="legend">
+            <span><i class="dot" style="background:var(--db-quiet)"></i> &lt;50 dB(A)</span>
+            <span><i class="dot" style="background:var(--db-mod)"></i> 50–64 dB(A)</span>
+            <span><i class="dot" style="background:var(--db-high)"></i> 65–74 dB(A)</span>
+            <span><i class="dot" style="background:var(--db-severe)"></i> ≥75 dB(A)</span>
+          </div>
+        </div>
+        <div id="map"></div>
+        <div class="map-note">
+          <strong>Note:</strong> Community sensor data is indicative and intended for trend tracking and civic awareness—not formal legal compliance or prosecution evidence.
+        </div>
+      </div>
+    </section>
+
+    <!-- Noise Pollution Rules -->
+    <section id="rules" class="container">
+      <h2>Noise Pollution Rules in India</h2>
+      <p class="subtitle">
+        Under the <strong>Noise Pollution (Regulation and Control) Rules, 2000</strong> (framed under the Environment (Protection) Act, 1986), ambient air quality standards in respect of noise are defined by area category:
+      </p>
+
+      <div class="card table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Area Code</th>
+              <th>Category of Area / Zone</th>
+              <th>Day Time (6:00 AM – 10:00 PM)</th>
+              <th>Night Time (10:00 PM – 6:00 AM)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>(A)</strong></td>
+              <td>Industrial Area</td>
+              <td>75 dB(A) Leq</td>
+              <td>70 dB(A) Leq</td>
+            </tr>
+            <tr>
+              <td><strong>(B)</strong></td>
+              <td>Commercial Area</td>
+              <td>65 dB(A) Leq</td>
+              <td>55 dB(A) Leq</td>
+            </tr>
+            <tr>
+              <td><strong>(C)</strong></td>
+              <td>Residential Area</td>
+              <td>55 dB(A) Leq</td>
+              <td>45 dB(A) Leq</td>
+            </tr>
+            <tr>
+              <td><strong>(D)</strong></td>
+              <td>Silence Zone <span style="color:var(--muted);font-size:0.85em;">(within 100m of hospitals, schools, courts)</span></td>
+              <td>50 dB(A) Leq</td>
+              <td>40 dB(A) Leq</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-3">
+        <div class="info-box">
+          <h3>Loudspeakers &amp; Public Address</h3>
+          <p>Loudspeakers or public address systems generally cannot be used between <strong>10:00 PM and 6:00 AM</strong> except inside closed premises (auditoriums, conference rooms, banquet halls) or during limited state-notified festival exemptions.</p>
+        </div>
+        <div class="info-box">
+          <h3>What is dB(A) Leq?</h3>
+          <p><strong>dB(A)</strong> is A-weighted decibels, adjusted to match how human ears perceive loudness. <strong>Leq</strong> is the energy-averaged steady sound level over a measurement window (e.g., 1 hour), smoothing out brief spikes.</p>
+        </div>
+        <div class="info-box">
+          <h3>Where to Report Violations</h3>
+          <p>Complaints regarding excessive noise can typically be raised with:</p>
+          <ul>
+            <li>Local Police (dial <strong>112</strong>)</li>
+            <li>State Pollution Control Board (SPCB)</li>
+            <li>Designated District Authority / SDM</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Privacy & How It Works 
+    <section id="privacy" class="container">
+      <h2>How It Works (Privacy First)</h2>
+      <p class="subtitle">Designed so anyone can comfortably host a sensor on their balcony or window without recording conversations.</p>
+      <div class="grid-3">
+        <div class="info-box">
+          <h3>1. On-Device Math Only</h3>
+          <p>Each compact node uses a microcontroller and MEMS microphone to calculate A-weighted decibel metrics (LAeq, Lmax, Lmin) locally in memory.</p>
+        </div>
+        <div class="info-box">
+          <h3>2. Zero Audio Stored</h3>
+          <p>Raw audio samples are discarded immediately after each calculation window. No voices, clips, or recordings ever leave the device.</p>
+        </div>
+        <div class="info-box">
+          <h3>3. Open Hourly Telemetry</h3>
+          <p>Only aggregated numeric decibel readings and approximate neighborhood coordinates are published to the map for public trend visibility.</p>
+        </div>
+      </div>
+    </section>
+    -->
+  </main>
+
+  <footer>
+    <p>&copy; 2026 <strong>noisemap.in</strong> — Open civic noise monitoring for India. Built for awareness.</p>
+  </footer>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    // Fetch sample nodes from external JSON
+    fetch('./public/sampleNodes.json')
+      .then(r => r.json())
+      .then(nodes => {
+        const sampleNodes = nodes;
+        console.log("Loaded sample nodes:", sampleNodes);
+
+        // Initialize map centered on Panaji
+        const map = L.map("map").setView([15.485, 73.828], 13);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(map);
+
+        let markers = [];
+
+        function renderHour(hour) {
+          document.getElementById("hourLabel").textContent = formatHour(hour);
+          markers.forEach(m => map.removeLayer(m));
+          markers = [];
+
+          const isNight = hour >= 22 || hour < 6;
+
+          sampleNodes.forEach(node => {
+            const db = node.hourly[hour];
+            const limit = isNight ? node.limitNight : node.limitDay;
+            const status = db > limit ? `<span style="color:#dc2626;font-weight:700;">Above ${limit} dB(A) limit</span>` : `<span style="color:#059669;font-weight:700;">Within ${limit} dB(A) limit</span>`;
+
+            const circle = L.circleMarker([node.lat, node.lng], {
+              radius: 14,
+              fillColor: getColor(db),
+              color: "#ffffff",
+              weight: 2,
+              opacity: 1,
+              fillOpacity: 0.9
+            }).addTo(map);
+
+            circle.bindPopup(`
+              <div style="min-width:180px;font-family:inherit;">
+                <strong style="font-size:1rem;">${node.name}</strong><br/>
+                <span style="color:#64748b;font-size:0.85em;">${node.zone} (${isNight ? "Night" : "Day"})</span>
+                <hr style="border:none;border-top:1px solid #e2e8f0;margin:6px 0;" />
+                <div style="font-size:1.35rem;font-weight:800;">${db} dB(A) <span style="font-size:0.75rem;font-weight:500;color:#64748b;">LAeq</span></div>
+                <div style="font-size:0.85rem;margin-top:2px;">${status}</div>
+              </div>
+            `);
+
+            markers.push(circle);
+          });
+        }
+
+        function getColor(db) {
+          if (db < 50) return "#10b981";
+          if (db < 65) return "#f59e0b";
+          if (db < 75) return "#f97316";
+          return "#ef4444";
+        }
+
+        function formatHour(h) {
+          const pad = n => String(n).padStart(2, "0");
+          return `${pad(h)}:00 – ${pad((h + 1) % 24)}:00`;
+        }
+
+        const slider = document.getElementById("hourSlider");
+        slider.addEventListener("input", e => renderHour(Number(e.target.value)));
+
+        // Initial render
+        renderHour(Number(slider.value));
+      });
+  </script>
+</body>
+</html>
